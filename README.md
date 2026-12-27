@@ -4,6 +4,14 @@
 
 PC(Steam)판과 Xbox 360판 레인보우 식스 베가스(Tom Clancy's Rainbow Six Vegas)의 한글 패치를 제공하는 프로그램입니다.
 
+## 샘플 이미지
+<p align="center">
+  <img src="samples/sample1.jpg" width="49%">
+  <img src="samples/sample2.jpg" width="49%"><br>
+  <img src="samples/sample3.jpg" width="49%">
+  <img src="samples/sample4.jpg" width="49%">
+</p>
+
 ## 패치 내용
 * 대부분의 텍스트를 한글로 번역
 * 자막 기능을 추가하여 음성에 맞춰 한글 자막이 나옵니다.
