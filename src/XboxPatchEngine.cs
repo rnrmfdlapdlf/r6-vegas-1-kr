@@ -16,7 +16,7 @@ namespace R6VegasKoreanPatcher
         public long xex_size;
         public PatchFile[] files;
         public PatchCache cache;
-        // 자막 코드가 든 default.xex. 순서는 치트 비트 값 0~7(0은 치트 없음). 원본을 xextool로 풀어 둔 파일이 기준이다.
+        // 자막 코드가 든 default.xex. Bloom.Levels 순서로 블룸 세기마다 8개씩이고, 그 안의 순서는 치트 비트 값 0~7(0은 치트 없음)이다. 원본을 xextool로 풀어 둔 파일이 기준이다.
         public PatchFile[] xex;
         // 게임에 원래 없는 자막 자료. 차분이 아니라 통째로 넣는다.
         public AddedAsset[] added;
@@ -41,7 +41,7 @@ namespace R6VegasKoreanPatcher
             var plan = Package.Load<PatchManifest>(package, BuildInfo.XboxManifestHash);
             Storage.Require(plan != null && plan.schema == 1 && plan.title_id == TitleId && plan.file_count > 0 && plan.xex_size > 0 && Package.IsHash(plan.xex_sha256), "패치 목록이 잘못되었습니다.");
             Package.ValidateFiles(plan.files.Concat(new PatchFile[] { plan.cache }).Concat(plan.xex ?? new PatchFile[0]).ToArray());
-            Storage.Require(plan.xex != null && plan.xex.Length == 8 && plan.added != null && plan.added.Length > 0 && plan.added.All(f => f != null && f.size > 0 && Package.IsHash(f.sha256) && f.path == Path.GetFileName(f.path)) && plan.cache.packed_size > 0 && plan.cache.header_size > 0 && Package.IsHash(plan.cache.packed_sha256), "패치 목록이 잘못되었습니다.");
+            Storage.Require(plan.xex != null && plan.xex.Length == 8 * Bloom.Levels.Length && plan.added != null && plan.added.Length > 0 && plan.added.All(f => f != null && f.size > 0 && Package.IsHash(f.sha256) && f.path == Path.GetFileName(f.path)) && plan.cache.packed_size > 0 && plan.cache.header_size > 0 && Package.IsHash(plan.cache.packed_sha256), "패치 목록이 잘못되었습니다.");
             return plan;
         }
 
@@ -95,13 +95,15 @@ namespace R6VegasKoreanPatcher
         // $SystemUpdate(시스템 업데이트)는 XEX 폴더에 없을 수 있어 개수에서 뺀다.
         internal static int GameFiles(Dictionary<string, Tuple<long, long>> entries) { return entries.Keys.Count(k => !k.StartsWith("$")); }
 
-        internal string[] Run(XboxSource source, string package, Outputs outputs, Cheats cheats)
+        internal string[] Run(XboxSource source, string package, Outputs outputs, Cheats cheats, int bloom)
         {
+            int level = Array.IndexOf(Bloom.Levels, bloom);
+            Storage.Require(level >= 0, "Xbox 360판의 블룸 세기는 " + string.Join(", ", Bloom.Levels) + " 중 하나여야 합니다.");
             Storage.Require(outputs != null && outputs.Any, "출력 형식을 하나 이상 선택해 주세요.");
             Storage.Require(source != null && source.Exists(), "원본 게임을 선택해 주세요.");
             var plan = LoadManifest(package);
             progress.Set(100);
-            var xex = plan.xex[cheats.Mask];
+            var xex = plan.xex[level * 8 + cheats.Mask];
             Package.RequireDeltas(package, plan.files.Concat(new PatchFile[] { plan.cache, xex }));
             foreach (var f in plan.added)
             {
@@ -115,11 +117,11 @@ namespace R6VegasKoreanPatcher
             using (var input = Open(source))
             {
                 Storage.Require(Match(input, plan), "지원하는 " + GameName + " 원본이 아닙니다: " + source.DisplayName + "\n변경되지 않은 원본을 사용해 주세요.");
-                return Patch(input, plan, package, outputs, xex);
+                return Patch(input, plan, package, outputs, xex, bloom);
             }
         }
 
-        private string[] Patch(DiscInput input, PatchManifest plan, string package, Outputs outputs, PatchFile xex)
+        private string[] Patch(DiscInput input, PatchManifest plan, string package, Outputs outputs, PatchFile xex, int bloom)
         {
             var source = input.Source;
             string parent = source.OutputDirectory;
@@ -166,7 +168,7 @@ namespace R6VegasKoreanPatcher
                     progress.Set(5500 + 700 * ++done / plan.files.Length);
                 }
                 results[plan.cache.path] = PatchCacheFile(plan.cache, Package.SafePath(work, "source/" + plan.cache.path), Package.SafePath(extracted, plan.cache.path), package, work);
-                message("음성 자막 적용 중");
+                message(bloom == Bloom.Original ? "음성 자막 적용 중" : "음성 자막과 블룸 " + bloom + "% 적용 중");
                 PatchXex(xex, Package.SafePath(extracted, "default.xex"), package, work);
                 results["default.xex"] = Tuple.Create(xex.target_size, xex.target_sha256);
                 foreach (var f in plan.added)

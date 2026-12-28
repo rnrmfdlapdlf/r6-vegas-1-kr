@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 
 namespace R6VegasKoreanPatcher
@@ -131,8 +132,48 @@ namespace R6VegasKoreanPatcher
 
         private static string PackageFile(string package, SteamModule f) { return Path.Combine(package, Path.GetFileName(f.path)); }
 
-        // 창 모드는 사용자가 고칠 수 있는 설정이라, 이미 있는 파일은 그대로 둔다.
-        private const string SubtitleOptionsText = "[Display]\r\n; 1: 창 모드로 실행\r\nWindowed=0\r\n";
+        // 창 모드와 블룸은 사용자가 고칠 수 있는 설정이라, 이미 있는 파일은 고른 블룸 세기만 바꾼다.
+        private const string SubtitleOptionsText = "[Display]\r\n; 1: 창 모드로 실행\r\nWindowed=0\r\n; 블룸(빛 번짐) 세기 0~100. 100: 원래 화면, 0: 없음\r\nBloom=100\r\n";
+        // ini는 이용자가 다른 인코딩으로 저장했을 수 있어, 바이트를 그대로 옮기는 인코딩으로 읽고 쓴다.
+        private static readonly System.Text.Encoding RawText = System.Text.Encoding.GetEncoding(28591);
+        private static readonly Regex DisplayHeader = new Regex(@"^[ \t]*\[Display\][^\r\n]*(\r\n|\n|\r|$)", RegexOptions.IgnoreCase | RegexOptions.Multiline);
+        private static readonly Regex BloomLine = new Regex(@"^([ \t]*Bloom[ \t]*=[ \t]*)([^\r\n]*)", RegexOptions.IgnoreCase | RegexOptions.Multiline);
+
+        // [Display] 구역 안에서 처음 나오는 Bloom 줄. 게임의 DLL도 이 줄을 읽는다.
+        private static Match FindBloom(string text)
+        {
+            var header = DisplayHeader.Match(text);
+            if (!header.Success) return Match.Empty;
+            int start = header.Index + header.Length;
+            var next = new Regex(@"^[ \t]*\[", RegexOptions.Multiline).Match(text, start);
+            var line = BloomLine.Match(text, start);
+            return line.Success && (!next.Success || line.Index < next.Index) ? line : Match.Empty;
+        }
+
+        // 다른 설정과 설명은 그대로 두고 블룸 세기만 바꾼다.
+        internal static string WithBloom(string text, int bloom)
+        {
+            var line = FindBloom(text);
+            if (line.Success) return text.Substring(0, line.Groups[2].Index) + bloom + text.Substring(line.Index + line.Length);
+            var header = DisplayHeader.Match(text);
+            if (!header.Success) return text + (text.Length == 0 || text.EndsWith("\n") ? "" : "\r\n") + "[Display]\r\nBloom=" + bloom + "\r\n";
+            string end = header.Groups[1].Length > 0 ? "" : "\r\n";
+            return text.Insert(header.Index + header.Length, end + "Bloom=" + bloom + "\r\n");
+        }
+
+        // 게임 폴더에 설정된 블룸 세기. 없거나 읽지 못하면 원래 화면(100)이다.
+        internal static int ReadBloom(string root)
+        {
+            try
+            {
+                string file = Path.Combine(root, SubtitleOptionsPath.Replace('/', '\\')); int value;
+                if (!File.Exists(file)) return Bloom.Original;
+                var number = Regex.Match(FindBloom(File.ReadAllText(file, RawText)).Groups[2].Value, @"^[ \t]*(-?\d{1,6})");
+                return number.Success && int.TryParse(number.Groups[1].Value, out value) ? Math.Max(0, Math.Min(100, value)) : Bloom.Original;
+            }
+            catch (IOException) { return Bloom.Original; }
+            catch (UnauthorizedAccessException) { return Bloom.Original; }
+        }
 
         private static string OptionsText(Cheats cheats)
         {
@@ -158,10 +199,12 @@ namespace R6VegasKoreanPatcher
         private static string NewWork(string root)
         { string work = Path.Combine(root, ".r6v-work-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(work); return work; }
 
-        public void Run(string root, string package) { Run(root, package, new Cheats()); }
+        public void Run(string root, string package) { Run(root, package, new Cheats(), Bloom.Keep); }
 
-        public void Run(string root, string package, Cheats cheats)
+        // bloom: 0~100. Bloom.Keep이면 이미 있는 설정을 그대로 둔다.
+        public void Run(string root, string package, Cheats cheats, int bloom)
         {
+            Storage.Require(bloom >= Bloom.Keep && bloom <= 100, "블룸 세기는 0~100이어야 합니다.");
             Storage.Require(IsGameFolder(root), "레인보우 식스 베가스 게임 폴더가 아닙니다: " + root);
             RequireIdle();
             var plan = LoadManifest(package);
@@ -181,8 +224,8 @@ namespace R6VegasKoreanPatcher
             // 음성 자막은 한글 패치의 일부라 치트와 상관없이 넣는다. 자리가 차 있으면 치트를 골랐을 때만 멈추고, 아니면 자막만 뺀다.
             bool module = ModuleSlotFree(root, plan.module, added);
             Storage.Require(module || !cheats.Any, "다른 프로그램이 넣은 파일이 있어 치트를 적용할 수 없습니다: " + plan.module.path + "\n그 파일을 다른 곳으로 옮기거나, 치트를 모두 끄고 다시 실행해 주세요.");
-            if (!module) message("다른 프로그램이 넣은 " + plan.module.path + " 파일이 있어 음성 자막은 넣지 않습니다.");
-            else if (CurrentHash(root, "Binaries/R6Vegas_Game.exe") != plan.module.exe_sha256) message("게임 실행 파일이 확인한 판과 달라 음성 자막과 치트가 동작하지 않을 수 있습니다.");
+            if (!module) message("다른 프로그램이 넣은 " + plan.module.path + " 파일이 있어 음성 자막과 블룸 조절은 넣지 않습니다.");
+            else if (CurrentHash(root, "Binaries/R6Vegas_Game.exe") != plan.module.exe_sha256) message("게임 실행 파일이 확인한 판과 달라 음성 자막, 블룸 조절, 치트가 동작하지 않을 수 있습니다.");
             // 원본 백업 없이 새 설정이 들어 있는 게임패드 파일. 역방향 차분으로 원본을 되살려 백업한다
             var recovered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             int done = 0;
@@ -230,7 +273,12 @@ namespace R6VegasKoreanPatcher
                     if (File.Exists(now)) File.Copy(now, keep);
                     if (!module) continue;
                     if (path == OptionsPath) File.WriteAllText(next, OptionsText(cheats), new System.Text.ASCIIEncoding());
-                    else if (path == SubtitleOptionsPath) { if (!File.Exists(now)) File.WriteAllText(next, SubtitleOptionsText, new System.Text.UTF8Encoding(false)); }
+                    else if (path == SubtitleOptionsPath) 
+                    {
+                        string text = File.Exists(now) ? File.ReadAllText(now, RawText) : RawText.GetString(new System.Text.UTF8Encoding(false).GetBytes(SubtitleOptionsText));
+                        string edited = bloom == Bloom.Keep ? text : WithBloom(text, bloom);
+                        if (!File.Exists(now) || edited != text) File.WriteAllText(next, edited, RawText);
+                    }
                     else File.Copy(PackageFile(package, modules.First(f => f.path == path)), next);
                 }
 

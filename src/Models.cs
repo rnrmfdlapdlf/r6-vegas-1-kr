@@ -27,6 +27,13 @@ namespace R6VegasKoreanPatcher
         public int Mask { get { return (Difficulty ? 1 : 0) + (Teammates ? 2 : 0) + (Scenes ? 4 : 0); } }
     }
 
+    // 블룸(빛 번짐) 세기. 100이 원래 화면이다. Xbox판은 이 다섯 단계의 default.xex만 있고, Steam판은 ini에서 0~100을 모두 쓸 수 있다.
+    public static class Bloom
+    {
+        public const int Keep = -1, Original = 100;
+        public static readonly int[] Levels = { 100, 75, 50, 25, 0 };
+    }
+
     public static class Storage
     {
         public static readonly Encoding Utf8 = new UTF8Encoding(false, true);

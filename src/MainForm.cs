@@ -31,6 +31,7 @@ namespace R6VegasKoreanPatcher
         private const string DifficultyText = "난이도 추가 (무적 / 쉬움)", TeammatesText = "테러리스트 사냥에 AI 대원 추가", ScenesText = "장면 선택 모두 열기";
         private CheckBox pcDifficulty, pcTeammates, pcScenes, pcGamepad, xboxDifficulty, xboxTeammates, xboxScenes;
         private CheckBox outputIso, outputGod, outputXex;
+        private LevelPicker pcBloom, xboxBloom;
         private ActionButton xboxPatch;
         private XboxSource xboxSource;
 
@@ -175,22 +176,26 @@ namespace R6VegasKoreanPatcher
                 delegate(object sender, DragEventArgs e) { if (!working) SelectXboxPaths(DroppedPaths(e.Data)); });
         }
 
-        // 표준 배치: 치트 구역, 구분선, 출력 형식 구역.
-        private static WinPanel BuildOptionsCard(CheckBox[] cheats, params CheckBox[] outputs)
+        // 표준 배치: 치트 구역, 화면 구역(블룸), 출력 형식 구역. 구역 사이는 구분선으로 나눈다.
+        private static WinPanel BuildOptionsCard(CheckBox[] cheats, LevelPicker bloom, params CheckBox[] outputs)
         {
             WinPanel panel = new WinPanel("패치 옵션") { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 10, 8) };
             TableLayoutPanel layout = InnerLayout();
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
-            foreach (var cheat in cheats) layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
-            foreach (var output in outputs) layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
+            foreach (var cheat in cheats) layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 40F));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 32F));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, outputs.Length > 0 ? 40F : 0F));
+            foreach (var output in outputs) layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             layout.RowCount = layout.RowStyles.Count;
             panel.Controls.Add(layout);
             layout.Controls.Add(new SectionHeading("치트", false) { Dock = DockStyle.Fill, Margin = new Padding(0) }, 0, 0);
             for (int i = 0; i < cheats.Length; i++) layout.Controls.Add(cheats[i], 0, 1 + i);
-            if (outputs.Length > 0) layout.Controls.Add(new SectionHeading("출력 형식", true) { Dock = DockStyle.Fill, Margin = new Padding(0) }, 0, 1 + cheats.Length);
-            for (int i = 0; i < outputs.Length; i++) layout.Controls.Add(outputs[i], 0, 2 + cheats.Length + i);
+            layout.Controls.Add(new SectionHeading("화면", true) { Dock = DockStyle.Fill, Margin = new Padding(0) }, 0, 1 + cheats.Length);
+            layout.Controls.Add(bloom, 0, 2 + cheats.Length);
+            if (outputs.Length > 0) layout.Controls.Add(new SectionHeading("출력 형식", true) { Dock = DockStyle.Fill, Margin = new Padding(0) }, 0, 3 + cheats.Length);
+            for (int i = 0; i < outputs.Length; i++) layout.Controls.Add(outputs[i], 0, 4 + cheats.Length + i);
             return panel;
         }
 
@@ -199,7 +204,7 @@ namespace R6VegasKoreanPatcher
             pcDifficulty = CreateOption(DifficultyText); pcTeammates = CreateOption(TeammatesText);
             pcScenes = CreateOption(ScenesText);
             pcGamepad = CreateOption("게임패드 지원 확대 (Xbox One · PlayStation, 진동)");
-            return BuildOptionsCard(new[] { pcDifficulty, pcTeammates, pcScenes, pcGamepad });
+            return BuildOptionsCard(new[] { pcDifficulty, pcTeammates, pcScenes, pcGamepad }, pcBloom = CreateBloom());
         }
 
         private Control BuildXboxOptionsPanel()
@@ -209,7 +214,22 @@ namespace R6VegasKoreanPatcher
             outputGod = CreateOption("GOD (Games on Demand)");
             outputXex = CreateOption("XEX (폴더 추출형)");
             xboxDifficulty = CreateOption(DifficultyText); xboxTeammates = CreateOption(TeammatesText); xboxScenes = CreateOption(ScenesText);
-            return BuildOptionsCard(new[] { xboxDifficulty, xboxTeammates, xboxScenes }, outputIso, outputGod, outputXex);
+            return BuildOptionsCard(new[] { xboxDifficulty, xboxTeammates, xboxScenes }, xboxBloom = CreateBloom(), outputIso, outputGod, outputXex);
+        }
+
+        private static LevelPicker CreateBloom()
+        {
+            return new LevelPicker("블룸 (빛 번짐)", Bloom.Levels.Select(v => v == Bloom.Original ? "원래" : v == 0 ? "없음" : v + "%").ToArray()) { Dock = DockStyle.Fill, Margin = new Padding(0), Selected = 0 };
+        }
+
+        private static int BloomOf(LevelPicker picker) { return picker.Selected < 0 ? Bloom.Keep : Bloom.Levels[picker.Selected]; }
+
+        // 이미 쓰는 블룸 세기를 골라 둔다. 다섯 단계에 없는 값(ini에 직접 쓴 값)이면 아무것도 고르지 않고 그 값을 지킨다.
+        private void ShowPcBloom()
+        {
+            int now = SteamPatchEngine.ReadBloom(pcFolder);
+            pcBloom.Selected = Array.IndexOf(Bloom.Levels, now);
+            if (pcBloom.Selected < 0) AppendStatus("블룸 세기가 " + now + "%로 설정되어 있습니다. 단계를 고르지 않으면 그대로 둡니다.");
         }
 
         private static CheckBox CreateOption(string text)
@@ -247,6 +267,7 @@ namespace R6VegasKoreanPatcher
         private void RefreshState()
         {
             bool idle = !working;
+            pcBloom.Enabled = xboxBloom.Enabled = idle;
             foreach (var option in new[] { pcDifficulty, pcTeammates, pcScenes, pcGamepad, xboxDifficulty, xboxTeammates, xboxScenes, outputIso, outputGod, outputXex }) option.Enabled = idle;
 
             if (pcSearching) SetLabel(pcFolderLabel, "Steam 설치 폴더 찾는 중", StatusState.Busy);
@@ -309,6 +330,7 @@ namespace R6VegasKoreanPatcher
             {
                 pcFolder = found[0];
                 SetLabel(pcFolderLabel, pcFolder, StatusState.Ready);
+                ShowPcBloom();
                 AppendStatus("게임 폴더를 찾았습니다: " + pcFolder + "  [한글 패치] 버튼을 눌러 주세요.");
             }
             else if (pcFolder == null) AppendStatus("Steam 설치 폴더를 찾지 못했습니다. 게임 폴더를 드래그하거나 클릭해서 선택해 주세요.");
@@ -330,6 +352,7 @@ namespace R6VegasKoreanPatcher
             if (!SteamPatchEngine.IsGameFolder(path)) { AppendStatus("게임 설치 폴더가 아닙니다: " + path + "  (Binaries와 KellerGame 폴더가 들어 있는 Rainbow Six Vegas 폴더를 선택해 주세요.)"); return; }
             pcFolder = Path.GetFullPath(path).TrimEnd('\\');
             SetLabel(pcFolderLabel, "선택한 폴더: " + pcFolder, StatusState.Ready);
+            ShowPcBloom();
             RefreshState();
             AppendStatus(pcRestore.Enabled ? "패치 기록과 원본 백업이 있습니다. 한글 패치 또는 원본 복구를 선택해 주세요." : "게임 폴더를 선택했습니다: " + pcFolder + "  [한글 패치] 버튼을 눌러 주세요.");
         }
@@ -372,9 +395,9 @@ namespace R6VegasKoreanPatcher
         private Task InstallPc()
         {
             string folder = pcFolder;
-            var cheats = new Cheats { Difficulty = pcDifficulty.Checked, Teammates = pcTeammates.Checked, Scenes = pcScenes.Checked, Gamepad = pcGamepad.Checked };
+            var cheats = new Cheats { Difficulty = pcDifficulty.Checked, Teammates = pcTeammates.Checked, Scenes = pcScenes.Checked, Gamepad = pcGamepad.Checked }; int bloom = BloomOf(pcBloom);
             return RunWork("한글 패치를 시작합니다: " + folder,
-                (report, message) => { new SteamPatchEngine(report, message).Run(folder, Path.Combine(AssetsRoot, "Steam"), cheats); return null; },
+                (report, message) => { new SteamPatchEngine(report, message).Run(folder, Path.Combine(AssetsRoot, "Steam"), cheats, bloom); return null; },
                 result => "패치가 완료되었습니다.", "패치를 완료하지 못했습니다.");
         }
 
@@ -424,10 +447,10 @@ namespace R6VegasKoreanPatcher
         {
             var source = xboxSource;
             var outputs = new XboxPatchEngine.Outputs { Iso = outputIso.Checked, God = outputGod.Checked, Xex = outputXex.Checked };
-            var cheats = new Cheats { Difficulty = xboxDifficulty.Checked, Teammates = xboxTeammates.Checked, Scenes = xboxScenes.Checked };
+            var cheats = new Cheats { Difficulty = xboxDifficulty.Checked, Teammates = xboxTeammates.Checked, Scenes = xboxScenes.Checked }; int bloom = BloomOf(xboxBloom);
             if (!outputs.Any) { AppendStatus("출력 형식을 하나 이상 선택해 주세요."); return Task.FromResult(0); }
             return RunWork("한글 패치를 시작합니다. 원본은 바꾸지 않고 원본 옆에 결과를 만듭니다.",
-                (report, message) => new XboxPatchEngine(report, message).Run(source, Path.Combine(AssetsRoot, "Xbox360"), outputs, cheats),
+                (report, message) => new XboxPatchEngine(report, message).Run(source, Path.Combine(AssetsRoot, "Xbox360"), outputs, cheats, bloom),
                 result => "패치가 완료되었습니다." + Environment.NewLine + string.Join(Environment.NewLine, result.Select(r => "결과: " + r)),
                 "패치를 완료하지 못했습니다.");
         }

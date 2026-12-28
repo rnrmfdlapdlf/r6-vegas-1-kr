@@ -252,6 +252,42 @@ namespace R6VegasKoreanPatcher
         }
     }
 
+    // 이름 옆에 단계를 나란히 놓고 하나를 고르는 줄. 고른 것이 없으면(Selected = -1) 지금 설정을 그대로 둔다는 뜻이다.
+    internal sealed class LevelPicker : ThemedControl
+    {
+        private const float LabelWidth = 118F;
+        private readonly string[] levels; private int selected = -1, hover = -1;
+        public LevelPicker(string text, string[] levels) : base(true)
+        {
+            Text = text; AccessibleName = text; AccessibleRole = AccessibleRole.ComboBox; this.levels = levels; Font = UiTheme.Font(10.5F, false); Cursor = Cursors.Hand;
+        }
+        public int Selected { get { return selected; } set { selected = value; AccessibleDescription = value < 0 ? "" : levels[value]; Invalidate(); } }
+        private RectangleF Cell(int i) { float w = (Width - LabelWidth - 2F) / levels.Length; return new RectangleF(LabelWidth + w * i, 3F, w, Height - 7F); }
+        private int CellAt(Point p) { for (int i = 0; i < levels.Length; i++) if (Cell(i).Contains(p)) return i; return -1; }
+        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); int now = CellAt(e.Location); if (now != hover) { hover = now; Invalidate(); } }
+        protected override void OnMouseLeave(EventArgs e) { hover = -1; base.OnMouseLeave(e); Invalidate(); }
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); int at = CellAt(e.Location); if (e.Button == MouseButtons.Left && Enabled && at >= 0) Selected = at; }
+        protected override bool IsInputKey(Keys key) { return key == Keys.Left || key == Keys.Right || base.IsInputKey(key); }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Left || e.KeyCode == Keys.Right) { Selected = Math.Max(0, Math.Min(levels.Length - 1, selected + (e.KeyCode == Keys.Right ? 1 : -1))); e.Handled = true; }
+            else base.OnKeyDown(e);
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics; UiTheme.PrepareGraphics(g);
+            UiTheme.DrawText(g, Text, Font, Enabled ? UiTheme.Text : UiTheme.Muted, new RectangleF(8F, 0F, LabelWidth - 8F, Height), StringAlignment.Near);
+            for (int i = 0; i < levels.Length; i++)
+            {
+                var cell = Cell(i); bool on = i == selected;
+                using (var brush = new SolidBrush(on ? (Enabled ? UiTheme.Accent : UiTheme.Muted) : UiTheme.Fill)) g.FillRectangle(brush, cell);
+                using (var pen = new Pen(on ? UiTheme.AccentDark : Enabled && i == hover ? UiTheme.Accent : UiTheme.CardLine, 1.4F)) g.DrawRectangle(pen, cell.X, cell.Y, cell.Width, cell.Height);
+                UiTheme.DrawText(g, levels[i], Font, on ? UiTheme.TopBar : Enabled ? UiTheme.SubText : UiTheme.Muted, cell, StringAlignment.Center);
+            }
+            if (Focused && ShowFocusCues) using (var pen = new Pen(UiTheme.SubText, 1F) { DashStyle = DashStyle.Dot }) g.DrawRectangle(pen, 1, 1, Width - 3, Height - 3);
+        }
+    }
+
     // 한글 패치·원본 복구 버튼
     internal sealed class ActionButton : ThemedControl
     {
